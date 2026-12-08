@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Para compartir con otras apps los videos guardados en «Mis videos» -->
+<paths>
+    <files-path name="videos" path="Videos/" />
+</paths>
