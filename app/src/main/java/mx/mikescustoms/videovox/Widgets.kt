@@ -123,7 +123,7 @@ object Icons {
 fun Context.label(size: Float, bold: Boolean = false, lines: Int = 1): TextView = TextView(this).apply {
     setTextSize(TypedValue.COMPLEX_UNIT_SP, size)
     typeface = Typeface.create("sans-serif", if (bold) Typeface.BOLD else Typeface.NORMAL)
-    maxLines = lines
+    maxLines = if (lines > 0) lines else Int.MAX_VALUE
     if (lines > 0) ellipsize = TextUtils.TruncateAt.END
     includeFontPadding = false
 }

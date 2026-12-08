@@ -388,7 +388,7 @@ class PlayerScreen(act: MainActivity, private val startVideo: Video, private val
         }
         if (pb.chapters.isNotEmpty()) {
             val i = Chapters.index(if (scrubber.isScrubbing) scrubber.scrubValue else t, pb.chapters)
-            chapterLabel.text = "${if (pb.realChapters) "Capítulo" else "Parte"} ${i + 1} · ${pb.chapters[i].title}"
+            chapterLabel.text = if (pb.realChapters) "Capítulo ${i + 1} · ${pb.chapters[i].title}" else pb.chapters[i].title
         }
         spinner.visibility = if (pb.player.playbackState == androidx.media3.common.Player.STATE_BUFFERING) View.VISIBLE else View.GONE
     }
