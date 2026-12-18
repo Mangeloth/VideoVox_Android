@@ -336,7 +336,7 @@ object VideoActions {
         val opts = mutableListOf<Pair<String, () -> Unit>>()
         if (v.progressState is WatchProgress.State.Seen) opts.add("Marcar como no visto" to { WatchProgress.markSeen(v.id, false) })
         else opts.add("Marcar como visto" to { WatchProgress.markSeen(v.id, true) })
-        if (act.nav.screens.lastOrNull() !is DetailScreen) opts.add("Ver ficha" to { act.push(DetailScreen(act, v)) })
+        if (act.currentStack().screens.lastOrNull() !is DetailScreen) opts.add("Ver ficha" to { act.currentStack().push(DetailScreen(act, v)) })
         opts.add("Compartir…" to { share(act, v) })
         if (v.source is VideoSource.Local) opts.add("Borrar del equipo" to {
             act.confirm("¿Borrar «${v.title}»?", "Se elimina el archivo de este equipo.", "Borrar") { VideoLibrary.deleteLocal(v); onDeleted?.invoke() }

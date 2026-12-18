@@ -231,7 +231,7 @@ class MainActivity : Activity() {
     fun toast(text: String) = rootLayout.toast(text, if (overlays.isEmpty()) bottomChrome else insetBottom)
 
     /** Tocar un video: se reproduce directo; si «Tocar un video lo reproduce» está apagado, abre su ficha. */
-    fun open(v: Video) { if (Settings.tapPlays) play(v) else push(DetailScreen(this, v)) }
+    fun open(v: Video) { if (Settings.tapPlays) play(v) else currentStack().push(DetailScreen(this, v)) }
 
     fun play(v: Video, from: Double? = null) {
         overlays.lastOrNull { it is PlayerScreen }?.let { dismiss(it) }
