@@ -234,8 +234,8 @@ class LibraryScreen(act: MainActivity) : Screen(act) {
             when (val v = h.itemView) {
                 is TopView -> v.bind()
                 is ContinueRow -> v.set(continueItems, sideInset, if (wide) 340.dp else 220.dp)
-                is VideoRowView -> { val x = items[cardIndex(p)]; v.configure(x); v.setOnClickListener { push(DetailScreen(act, x)) }; v.setOnLongClickListener { VideoActions.menu(act, x); true } }
-                is VideoCardView -> { val x = items[cardIndex(p)]; v.configure(x); v.setOnClickListener { push(DetailScreen(act, x)) }; v.setOnLongClickListener { VideoActions.menu(act, x); true } }
+                is VideoRowView -> { val x = items[cardIndex(p)]; v.configure(x); v.setOnClickListener { act.open(x) }; v.setOnLongClickListener { VideoActions.menu(act, x); true } }
+                is VideoCardView -> { val x = items[cardIndex(p)]; v.configure(x); v.setOnClickListener { act.open(x) }; v.setOnLongClickListener { VideoActions.menu(act, x); true } }
                 is TextView -> {
                     v.setTextColor(t.fg2)
                     val type = getItemViewType(p)
@@ -313,7 +313,7 @@ class LibraryScreen(act: MainActivity) : Screen(act) {
                     val v = h.itemView as VideoCardView
                     v.layoutParams = RecyclerView.LayoutParams(cardW, WRAP).apply { marginEnd = 12.dp }
                     v.configure(data[p], true)
-                    v.setOnClickListener { push(DetailScreen(act, data[p])) }
+                    v.setOnClickListener { act.open(data[p]) }
                 }
             }
         }
@@ -336,6 +336,7 @@ object VideoActions {
         val opts = mutableListOf<Pair<String, () -> Unit>>()
         if (v.progressState is WatchProgress.State.Seen) opts.add("Marcar como no visto" to { WatchProgress.markSeen(v.id, false) })
         else opts.add("Marcar como visto" to { WatchProgress.markSeen(v.id, true) })
+        if (act.nav.screens.lastOrNull() !is DetailScreen) opts.add("Ver ficha" to { act.push(DetailScreen(act, v)) })
         opts.add("Compartir…" to { share(act, v) })
         if (v.source is VideoSource.Local) opts.add("Borrar del equipo" to {
             act.confirm("¿Borrar «${v.title}»?", "Se elimina el archivo de este equipo.", "Borrar") { VideoLibrary.deleteLocal(v); onDeleted?.invoke() }

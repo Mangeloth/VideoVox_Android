@@ -99,6 +99,7 @@ class SettingsScreen(act: MainActivity) : ColumnScreen(act) {
         section("Reproducción")
         card(ctx.vstack().apply {
             add(toggleRow("Modo ambiente", "Cuando el video no llena la pantalla, las franjas de los lados brillan con sus colores.", s.ambient) { Settings.ambient = it })
+            add(toggleRow("Tocar un video lo reproduce", "Entra directo a la reproducción. La ficha (capítulos y datos) queda en el menú «…» del video.", Settings.tapPlays) { Settings.tapPlays = it })
             add(toggleRow("Clic de la rueda", "El sonidito de iPod al girar la rueda del control de la tele.", s.wheelClick) { Settings.wheelClick = it })
         })
         note("Avance fino como en el iPod: arrastra la barra de tiempo y aleja el dedo hacia abajo para ir más despacio. Toca dos veces a un lado del video para saltar 15 segundos.")

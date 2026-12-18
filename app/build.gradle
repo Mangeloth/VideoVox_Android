@@ -9,8 +9,8 @@ android {
         applicationId "mx.mikescustoms.videovox"
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName "1.0.4"
+        versionCode 2
+        versionName "1.0.5"
     }
     signingConfigs {
         // La llave NO vive en el repo: GitHub la escribe desde el secreto KEYSTORE_BASE64 y la contraseña viene de KEYSTORE_PASSWORD.

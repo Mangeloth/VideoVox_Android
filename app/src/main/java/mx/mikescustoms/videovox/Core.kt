@@ -82,6 +82,8 @@ object Settings {
     var reactive: Boolean get() = bool("react", false); set(v) = set("react", v)
     var ambient: Boolean get() = bool("ambient", true); set(v) = set("ambient", v)
     var wheelClick: Boolean get() = bool("wheelClick", true); set(v) = set("wheelClick", v)
+    /** Tocar un video lo reproduce al instante (la ficha queda en el menú «…»). */
+    var tapPlays: Boolean get() = bool("tapPlays", true); set(v) = set("tapPlays", v)
     var lite: Boolean get() = bool("lite", isLowEndDevice); set(v) = set("lite", v)
     var level: Double
         get() = d.getFloat("level", 0.7f).toDouble()

@@ -132,8 +132,6 @@ class PlayerScreen(act: MainActivity, private val startVideo: Video, private val
     private var videoW = 16; private var videoH = 9
     private val hideRun = Runnable { if (pb.player.isPlaying && !scrubber.isScrubbing && chapterOverlay == null) setControls(false) }
     private val ambientRun = object : Runnable { override fun run() { sampleAmbient(); mainHandler.postDelayed(this, if (Settings.lite) 1200 else 500) } }
-    private var orientationListener: OrientationEventListener? = null
-    private var lockLandscape = !act.tablet
     private var videoRect = RectF()
     private var shownError = false
 
@@ -182,20 +180,8 @@ class PlayerScreen(act: MainActivity, private val startVideo: Video, private val
         pb.open(ctx, startVideo, from)
         immersive(true)
         act.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-        // Teléfono: arranca en horizontal y, en cuanto giras el equipo, sigue el giro (también a vertical). Tablet: sigue el giro siempre.
-        if (lockLandscape) {
-            act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            orientationListener = object : OrientationEventListener(ctx) {
-                override fun onOrientationChanged(deg: Int) {
-                    if (deg == ORIENTATION_UNKNOWN || !lockLandscape) return
-                    if (deg in 60..120 || deg in 240..300) {
-                        lockLandscape = false
-                        act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_USER
-                        disable()
-                    }
-                }
-            }.also { if (it.canDetectOrientation()) it.enable() }
-        }
+        // El video se ve en la posición del equipo (vertical u horizontal); se respeta el bloqueo de giro del sistema.
+        act.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         mainHandler.post(ambientRun)
         scheduleHide()
         stateChanged()
@@ -205,7 +191,6 @@ class PlayerScreen(act: MainActivity, private val startVideo: Video, private val
         pb.player.removeListener(videoSizeListener)
         pb.player.clearVideoTextureView(texture)
         pb.stop()
-        orientationListener?.disable()
         mainHandler.removeCallbacks(ambientRun); mainHandler.removeCallbacks(hideRun)
         retriever?.let { r -> background { try { r.release() } catch (_: Throwable) {} } }; retriever = null
         immersive(false)
