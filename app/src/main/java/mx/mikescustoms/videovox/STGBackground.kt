@@ -284,7 +284,7 @@ class STGBackgroundView(ctx: Context) : View(ctx) {
                     }
                 }
                 STGAnimation.ONDAS -> {
-                    sq(Kind.GLOW, 50f, 60f, 70, 0.45f, alpha = 0.8f)
+                    sq(Kind.GLOW, 50f, 60f, 70f, 0.45f, alpha = 0.8f)
                     val period = 1400.0
                     for (k in 0 until 6) {
                         val age = fr(t / (period * 6) + k / 6.0).toFloat()
@@ -298,7 +298,7 @@ class STGBackgroundView(ctx: Context) : View(ctx) {
                         opacity = 0.55f + 0.35f * S(t / 1300 + d * 2), angle = 0.21f * S(t / 3100 + d), skew = 0.28f * S(t / 1900 + d * 0.7))
                 }
                 STGAnimation.ORBITAS -> {
-                    sq(Kind.GLOW, 50f, 50f, 60, 0.5f, alpha = 0.85f)
+                    sq(Kind.GLOW, 50f, 50f, 60f, 0.5f, alpha = 0.85f)
                     for (k in 0 until 6) {
                         val d = k.toDouble(); val dir = if (k % 2 == 1) 1.0 else -1.0
                         val rx = 16 + 7f * k; val ry = rx * 1.25f
@@ -326,7 +326,7 @@ class STGBackgroundView(ctx: Context) : View(ctx) {
                 }
                 STGAnimation.NUCLEO -> {
                     sq(Kind.GLOW, 50f, 50f, 130f, 0.35f, alpha = 0.5f)
-                    sq(Kind.GLOW, 50f, 50f, 55, 0.7f, alpha = 0.95f)
+                    sq(Kind.GLOW, 50f, 50f, 55f, 0.7f, alpha = 0.95f)
                     val rays = if (lite) 20 else 32
                     for (k in 0 until rays) {
                         val d = k.toDouble()
