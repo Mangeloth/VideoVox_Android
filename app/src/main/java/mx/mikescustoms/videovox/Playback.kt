@@ -1,5 +1,7 @@
 package mx.mikescustoms.videovox
 
+import androidx.media3.datasource.DefaultHttpDataSource
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import android.content.Context
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -83,13 +85,25 @@ object Playback {
         duration = v.duration
         chapters = Chapters.automatic(v.duration)
         realChapters = false
-        player.setMediaItem(MediaItem.fromUri(v.uri))
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
             .clearOverrides().setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setPreferredTextLanguage(null).build()
-        player.prepare()
-        val start = from ?: WatchProgress.position(v.id)
-        if (start > 1) player.seekTo((start * 1000).toLong())
         player.playWhenReady = true
+        val start = ((from ?: WatchProgress.position(v.id)) * 1000).toLong().let { if (it > 1000) it else 0L }
+        if (!v.isRemote) { player.setMediaItem(MediaItem.fromUri(v.uri), start); player.prepare() }
+        else {
+            player.stop(); player.clearMediaItems()
+            val f = v.cloudFile!!
+            background {
+                val src = try { CloudStore.account(f.account)?.let { CloudClient(it).streamSource(f) } } catch (_: Exception) { null }
+                onMain {
+                    if (video !== v) return@onMain   // ya se eligió otro o se cerró
+                    if (src == null) { error = "No se pudo abrir desde la nube. Revisa tu conexión o vuelve a conectar la cuenta."; Events.post(Events.PLAYBACK); return@onMain }
+                    val http = DefaultHttpDataSource.Factory().setUserAgent("VideoVox/1.1 (Android)").setConnectTimeoutMs(30_000).setReadTimeoutMs(30_000).setDefaultRequestProperties(src.headers)
+                    player.setMediaSource(DefaultMediaSourceFactory(http).createMediaSource(MediaItem.fromUri(src.url)), start)
+                    player.prepare()
+                }
+            }
+        }
         Chapters.load(ctx, v, v.duration) { list, real ->
             if (video?.id != v.id) return@load
             if (real) { chapters = list; realChapters = true }

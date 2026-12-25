@@ -203,6 +203,15 @@ class PlayerScreen(act: MainActivity, private val startVideo: Video, private val
         return false
     }
 
+    /** Imagen en imagen: en la ventanita solo se ve el video. */
+    fun pip(on: Boolean) {
+        if (on) { closeChapters(); mainHandler.removeCallbacks(hideRun) }
+        controls.visibility = if (on) View.GONE else View.VISIBLE
+        if (!on) { immersive(true); setControls(true) }
+        box.requestLayout()
+    }
+    val aspect get() = videoW to videoH
+
     override fun rotated() { box.post { box.requestLayout() } }
 
     private fun immersive(on: Boolean) {
@@ -361,6 +370,7 @@ class PlayerScreen(act: MainActivity, private val startVideo: Video, private val
         playB.iconDrawable = if (pb.player.playWhenReady) Icons.pause() else Icons.play()
         scrubber.duration = pb.duration
         scrubber.chapterStarts = pb.chapters.map { it.start }
+        act.refreshPip()
         tick()
     }
 
@@ -375,7 +385,7 @@ class PlayerScreen(act: MainActivity, private val startVideo: Video, private val
             val i = Chapters.index(if (scrubber.isScrubbing) scrubber.scrubValue else t, pb.chapters)
             chapterLabel.text = if (pb.realChapters) "Capítulo ${i + 1} · ${pb.chapters[i].title}" else pb.chapters[i].title
         }
-        spinner.visibility = if (pb.player.playbackState == androidx.media3.common.Player.STATE_BUFFERING) View.VISIBLE else View.GONE
+        spinner.visibility = if (pb.isBuffering && pb.error == null) View.VISIBLE else View.GONE
     }
 
     // MARK: Controles
@@ -427,6 +437,7 @@ class PlayerScreen(act: MainActivity, private val startVideo: Video, private val
 
     private fun loadFilmstrip(t: Double, spacing: Double) {
         val v = pb.video ?: return
+        if (v.isRemote) { filmstrip.visibility = View.GONE; return }
         filmCenter = t
         val token = ++filmToken
         frames.forEachIndexed { i, iv -> iv.foreground = if (i == 4) roundRect(0, 4f.dp, Theme.accent, 2.dp) else null }
@@ -600,6 +611,7 @@ class ChapterOverlay(private val ctx: MainActivity, private val player: PlayerSc
 
     private fun loadThumbs() {
         val v = pb.video ?: return
+        if (v.isRemote) return
         val list = pb.chapters
         background {
             val r = MediaMetadataRetriever()

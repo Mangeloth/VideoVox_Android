@@ -53,10 +53,17 @@ class STGBackgroundView(ctx: Context) : View(ctx) {
     private val veilPaint = Paint()
     private var running = false
     private var lastFrame = 0L
-    /** Energía de la música (0…1) de otra fuente; si no hay, se simula un golpe. */
-    var musicEnergy: (() -> Double)? = null
+    private val coverPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private var coverId: String? = null
+    private var coverBitmap: Bitmap? = null
+    private var oldCover: Bitmap? = null
+    private var coverChangedAt = 0L
 
-    init { listen(Events.SETTINGS) { settingsChanged() } }
+    init {
+        listen(Events.SETTINGS) { settingsChanged() }
+        listen(Events.LIBRARY) { coverChanged() }
+        listen(Events.PROGRESS) { coverChanged() }
+    }
 
     private val frame = object : Runnable {
         override fun run() {
@@ -77,9 +84,31 @@ class STGBackgroundView(ctx: Context) : View(ctx) {
     }
 
     private fun settingsChanged() {
-        val animate = Settings.backgroundOn && isAttachedToWindow && isShown
+        val mode = Settings.backgroundMode
+        if (mode == BackgroundMode.COVER) coverChanged()
+        val animate = (mode == BackgroundMode.ANIMATION || mode == BackgroundMode.COVER && !Settings.lite) && isAttachedToWindow && isShown
         if (animate && !running) { running = true; postOnAnimation(frame) }
         else if (!animate) { running = false; removeCallbacks(frame) }
+        invalidate()
+    }
+
+    /** Portada: el video más reciente que viste (o el último agregado). */
+    private fun coverChanged() {
+        if (Settings.backgroundMode != BackgroundMode.COVER) return
+        val v = VideoLibrary.videos.filter { WatchProgress.updated(it.id) > 0 }.maxByOrNull { WatchProgress.updated(it.id) } ?: VideoLibrary.videos.firstOrNull()
+        if (v?.id == coverId) return
+        coverId = v?.id
+        if (v == null) { setCover(null); return }
+        Thumbnails.image(v) { img ->
+            if (coverId != v.id) return@image
+            background { val b = img?.let { blur(it) }; onMain { if (coverId == v.id) setCover(b) } }
+        }
+    }
+
+    private fun setCover(b: Bitmap?) {
+        oldCover = coverBitmap
+        coverBitmap = b
+        coverChangedAt = SystemClock.uptimeMillis()
         invalidate()
     }
 
@@ -88,42 +117,52 @@ class STGBackgroundView(ctx: Context) : View(ctx) {
         c.drawColor(theme.base)
         val w = width.toFloat(); val h = height.toFloat()
         if (w <= 0 || h <= 0) return
-        drawSprites(c, w, h, theme)
+        val mode = Settings.backgroundMode
+        when (mode) {
+            BackgroundMode.COVER -> drawCover(c, w, h)
+            BackgroundMode.ANIMATION -> drawSprites(c, w, h, theme)
+            BackgroundMode.NONE -> {}
+        }
         // Velo para que se lean los textos.
         val b = theme.base
-        val colors = intArrayOf(withAlpha(b, if (theme.dark) 0.35f else 0.5f), withAlpha(b, if (theme.dark) 0.10f else 0.2f), withAlpha(b, if (theme.dark) 0.5f else 0.6f))
+        val colors = if (mode == BackgroundMode.COVER)
+            intArrayOf(withAlpha(b, if (theme.dark) 0.55f else 0.6f), withAlpha(b, if (theme.dark) 0.35f else 0.45f), withAlpha(b, 0.75f))
+        else intArrayOf(withAlpha(b, if (theme.dark) 0.35f else 0.5f), withAlpha(b, if (theme.dark) 0.10f else 0.2f), withAlpha(b, if (theme.dark) 0.5f else 0.6f))
         veilPaint.shader = LinearGradient(0f, 0f, 0f, h, colors, floatArrayOf(0f, 0.45f, 1f), Shader.TileMode.CLAMP)
         c.drawRect(0f, 0f, w, h, veilPaint)
     }
 
+    private fun drawCover(c: Canvas, w: Float, h: Float) {
+        val s = Settings
+        val t = (SystemClock.uptimeMillis() - start) / 1000.0
+        val drift = if (s.lite) 0f else 1f
+        val dx = sin(t / 11).toFloat() * w * 0.05f * drift
+        val dy = cos(t / 13).toFloat() * h * 0.04f * drift
+        val rot = Math.toDegrees(sin(t / 17) * 0.03).toFloat() * drift
+        val fade = ((SystemClock.uptimeMillis() - coverChangedAt) / 800f).coerceIn(0f, 1f)
+        if (fade < 1f) invalidate()
+        val opacity = 0.75f
+        c.save()
+        c.translate(w / 2 + dx, h / 2 + dy)
+        c.rotate(rot)
+        // 12 % más grande que la pantalla para que el movimiento no deje orillas.
+        val bw = w * 1.24f; val bh = h * 1.24f
+        fun draw(b: Bitmap, a: Float) {
+            val k = max(bw / b.width, bh / b.height)
+            val dw = b.width * k; val dh = b.height * k
+            coverPaint.alpha = (a * 255).roundToInt()
+            c.drawBitmap(b, null, RectF(-dw / 2, -dh / 2, dw / 2, dh / 2), coverPaint)
+        }
+        oldCover?.let { if (fade < 1f) draw(it, opacity * (1 - fade)) }
+        coverBitmap?.let { draw(it, opacity * fade) }
+        c.restore()
+    }
+
     private fun drawSprites(c: Canvas, w: Float, h: Float, theme: Theme) {
         val s = Settings
-        val on = s.backgroundOn
-        val t = if (on) (SystemClock.uptimeMillis() - start).toDouble() else 4200.0
-        val react = s.reactive && on
-        var e = 0f
-        if (react) {
-            e = musicEnergy?.invoke()?.toFloat() ?: simulatedBeat(t).toFloat()
-        }
-        val sprites = sprites(s.animation, t, e, react, s.lite, w, h)
-        // Agudos: los puntos crecen y aparecen destellos chicos que se apagan rápido (platillos).
-        if (react) {
-            val tr = simulatedBeat(t + 250).toFloat() * 0.8f
-            for (sp in sprites) if (sp.kind == Kind.DOT) {
-                sp.w *= 1 + 0.7f * tr; sp.h *= 1 + 0.7f * tr; sp.opacity *= 0.55f + 0.7f * tr
-            }
-            val slot = floor(t / 180)
-            fun rnd(n: Double): Float { val x = sin(n * 91.345 + 7.13) * 43758.5453; return (x - floor(x)).toFloat() }
-            for (k in 0 until if (s.lite) 4 else 9) {
-                val seed = slot * 13 + k * 7.7
-                val sz = (0.025f + 0.035f * rnd(seed + 3)) * min(w, h) * (0.6f + 0.8f * tr)
-                sprites.add(Sprite(Kind.DOT, rnd(seed) * w, rnd(seed + 1) * h, sz, sz, 0.85f + 0.15f * rnd(seed + 2), alpha = 1f,
-                    opacity = tr.toDouble().pow(1.6).toFloat() * (0.5f + 0.5f * rnd(seed + 5))))
-            }
-        }
         val stops = s.palette.stops
-        val strength = s.level.toFloat() * if (theme.dark) 1f else 0.7f
-        for (sp in sprites) drawSprite(c, sp, stops, strength)
+        val strength = 0.7f * if (theme.dark) 1f else 0.7f
+        for (sp in sprites(s.animation, (SystemClock.uptimeMillis() - start).toDouble(), s.lite, w, h)) drawSprite(c, sp, stops, strength)
     }
 
     private fun drawSprite(c: Canvas, sp: Sprite, stops: Array<FloatArray>, strength: Float) {
@@ -180,10 +219,40 @@ class STGBackgroundView(ctx: Context) : View(ctx) {
     }
 
     companion object {
-        /** Golpe simulado a 120 BPM (vista previa del modo reactivo). */
-        fun simulatedBeat(t: Double) = exp(-((t % 500) / 500) * 5) * (0.7 + 0.3 * abs(sin(t / 2000)))
+        /** Reduce a 96 px y desenfoca (barato también en teléfonos viejos). */
+        fun blur(src: Bitmap): Bitmap {
+            val side = 96
+            val small = Bitmap.createScaledBitmap(src, side, side, true).copy(Bitmap.Config.ARGB_8888, true)
+            val px = IntArray(side * side)
+            small.getPixels(px, 0, side, 0, 0, side, side)
+            repeat(3) { boxBlur(px, side, side, 5) }
+            small.setPixels(px, 0, side, 0, 0, side, side)
+            return small
+        }
 
-        private fun sprites(anim: STGAnimation, t: Double, e: Float, react: Boolean, lite: Boolean, width: Float, height: Float): MutableList<Sprite> {
+        private fun boxBlur(px: IntArray, w: Int, h: Int, r: Int) {
+            val tmp = IntArray(px.size)
+            fun pass(src: IntArray, dst: IntArray, horizontal: Boolean) {
+                val n = if (horizontal) w else h; val lines = if (horizontal) h else w
+                for (l in 0 until lines) {
+                    var rs = 0; var gs = 0; var bs = 0
+                    fun at(i: Int): Int { val k = i.coerceIn(0, n - 1); return if (horizontal) src[l * w + k] else src[k * w + l] }
+                    for (i in -r..r) { val p = at(i); rs += (p shr 16) and 0xFF; gs += (p shr 8) and 0xFF; bs += p and 0xFF }
+                    val div = 2 * r + 1
+                    for (i in 0 until n) {
+                        val o = if (horizontal) l * w + i else i * w + l
+                        dst[o] = (0xFF shl 24) or ((rs / div) shl 16) or ((gs / div) shl 8) or (bs / div)
+                        val a = at(i - r); val b = at(i + r + 1)
+                        rs += ((b shr 16) and 0xFF) - ((a shr 16) and 0xFF)
+                        gs += ((b shr 8) and 0xFF) - ((a shr 8) and 0xFF)
+                        bs += (b and 0xFF) - (a and 0xFF)
+                    }
+                }
+            }
+            pass(px, tmp, true); pass(tmp, px, false)
+        }
+
+        private fun sprites(anim: STGAnimation, t: Double, lite: Boolean, width: Float, height: Float): MutableList<Sprite> {
             val W = width / 100; val H = height / 100
             fun S(x: Double) = sin(x).toFloat()
             fun C(x: Double) = cos(x).toFloat()
@@ -199,7 +268,7 @@ class STGBackgroundView(ctx: Context) : View(ctx) {
             when (anim) {
                 STGAnimation.AURORA -> for (k in 0 until 5) {
                     val d = k.toDouble()
-                    val s = (95 + 25 * S(t / 3100 + d * 1.7)) * (1 + 0.3f * e)
+                    val s = (95 + 25 * S(t / 3100 + d * 1.7))
                     sq(Kind.GLOW, 50 + 38 * S(t / (5200 + d * 900) + d * 1.3), 50 + 36 * S(t / (6100 + d * 700) + d * 2.1), s, 0.35f + 0.16f * k, alpha = 0.95f)
                 }
                 STGAnimation.NEBULA -> {
@@ -208,15 +277,15 @@ class STGBackgroundView(ctx: Context) : View(ctx) {
                     for (j in 0 until if (lite) 22 else 40) {
                         val d = j.toDouble()
                         val sp = 0.000035 + 0.00007 * rnd(d + 3)
-                        val y = 112 - fr(rnd(d) + t * sp * (1 + 2.5 * e)).toFloat() * 124
-                        val s = (1 + 2.6 * rnd(d + 7)).toFloat() * (1 + 0.8f * e)
+                        val y = 112 - fr(rnd(d) + t * sp).toFloat() * 124
+                        val s = (1 + 2.6 * rnd(d + 7)).toFloat()
                         sq(Kind.DOT, rnd(d + 11).toFloat() * 100 + 3 * S(t / 1700 + d), y, s, (0.75 + 0.25 * rnd(d + 5)).toFloat(),
                             opacity = 0.35f + 0.65f * abs(S(t / 650 + d * 1.9)))
                     }
                 }
                 STGAnimation.ONDAS -> {
-                    sq(Kind.GLOW, 50f, 60f, 70 + 30 * e, 0.45f, alpha = 0.8f)
-                    val period = if (react) 500.0 else 1400.0
+                    sq(Kind.GLOW, 50f, 60f, 70, 0.45f, alpha = 0.8f)
+                    val period = 1400.0
                     for (k in 0 until 6) {
                         val age = fr(t / (period * 6) + k / 6.0).toFloat()
                         sq(Kind.RING, 50f, 60f, 8 + age * 200, 0.55f + 0.45f * (1 - age), opacity = (1 - age).toDouble().pow(1.4).toFloat(), border = 1.5f + 3 * (1 - age))
@@ -225,17 +294,17 @@ class STGBackgroundView(ctx: Context) : View(ctx) {
                 STGAnimation.CORTINA -> for (k in 0 until 5) {
                     val d = k.toDouble()
                     add(Kind.BAND, (10 + 20f * k + 12 * S(t / 2300 + d * 1.4)) * W, (48 + 6 * S(t / 2900 + d)) * H,
-                        30 * W * (1 + 0.6f * e), 135 * H, 0.45f + 0.12f * k, alpha = 0.8f,
+                        30 * W, 135 * H, 0.45f + 0.12f * k, alpha = 0.8f,
                         opacity = 0.55f + 0.35f * S(t / 1300 + d * 2), angle = 0.21f * S(t / 3100 + d), skew = 0.28f * S(t / 1900 + d * 0.7))
                 }
                 STGAnimation.ORBITAS -> {
-                    sq(Kind.GLOW, 50f, 50f, 60 + 25 * e, 0.5f, alpha = 0.85f)
+                    sq(Kind.GLOW, 50f, 50f, 60, 0.5f, alpha = 0.85f)
                     for (k in 0 until 6) {
                         val d = k.toDouble(); val dir = if (k % 2 == 1) 1.0 else -1.0
                         val rx = 16 + 7f * k; val ry = rx * 1.25f
                         for (g in 0 until if (lite) 3 else 5) {
                             val a = dir * t / (2000 + 450 * d) + d * 1.1 - dir * g * 0.11
-                            val s = (5.5f - g * 0.9f) * (1 + 0.6f * e)
+                            val s = (5.5f - g * 0.9f)
                             add(Kind.DOT, (50 + rx * C(a)) * W, 50 * H + ry * S(a) * W, s * W, s * W, 1f, opacity = 1 - g * 0.2f)
                         }
                     }
@@ -244,25 +313,25 @@ class STGBackgroundView(ctx: Context) : View(ctx) {
                     add(Kind.GLOW, 50 * W, 108 * H, 150 * W, 80 * W, 0.6f, alpha = 0.9f)
                     for (k in 0 until 7) {
                         val d = k.toDouble()
-                        val s = (32 + 16 * rnd(d)).toFloat() * (1 + 0.25f * e)
+                        val s = (32 + 16 * rnd(d)).toFloat()
                         val y = 118 - fr(t / (16000 + d * 2300) + rnd(d + 9)).toFloat() * 136
                         add(Kind.GLOW, (12 + k * 12.5f + 9 * S(t / 2700 + d)) * W, y * H, s * W, s * W * (1 + 0.15f * S(t / 900 + d)), 0.45f + 0.08f * k, alpha = 0.95f)
                     }
                 }
                 STGAnimation.PRISMA -> for (k in 0 until 6) {
                     val d = k.toDouble(); val dir = if (k % 2 == 1) 1.0 else -1.0
-                    val sc = (0.45f + 0.13f * k) * (1 + 0.15f * e)
+                    val sc = (0.45f + 0.13f * k)
                     sq(Kind.PLANE, 50f, 50f, 75 * sc, 0.35f + 0.1f * k, tone2 = 0.55f + 0.08f * k, alpha = 0.6f,
                         angle = ((dir * t / (60 + 18 * d) + d * 30) * PI / 180).toFloat())
                 }
                 STGAnimation.NUCLEO -> {
                     sq(Kind.GLOW, 50f, 50f, 130f, 0.35f, alpha = 0.5f)
-                    sq(Kind.GLOW, 50f, 50f, 55 + 30 * e, 0.7f, alpha = 0.95f)
+                    sq(Kind.GLOW, 50f, 50f, 55, 0.7f, alpha = 0.95f)
                     val rays = if (lite) 20 else 32
                     for (k in 0 until rays) {
                         val d = k.toDouble()
                         val sp = 0.5f + 0.5f * S(t / 170 + d * 0.9) * S(t / 530 + d * 0.4)
-                        val L = 8 + 24 * (if (react) (sp * (0.4f + e)).coerceIn(0f, 1.2f) else sp)
+                        val L = 8 + 24 * sp
                         add(Kind.RAY, 50 * W, 50 * H, 1.6f * W, L * W, 0.9f, angle = ((d * 360 / rays + t / 120) * PI / 180).toFloat(), offset = 15 * W)
                     }
                 }

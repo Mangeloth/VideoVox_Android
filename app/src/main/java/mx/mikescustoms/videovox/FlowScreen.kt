@@ -194,6 +194,7 @@ class FlowScreen(act: MainActivity, private val videos: List<Video>) : Overlay(a
         })
         box.addView(list)
         box.addView(closeB); box.addView(titleL); box.addView(subL)
+        if (!act.tablet) closeB.visibility = View.GONE   // en teléfono se sale girando
         closeB.onTap { close() }
         box.listen(Events.SETTINGS) { paint() }
         paint()
@@ -206,6 +207,10 @@ class FlowScreen(act: MainActivity, private val videos: List<Video>) : Overlay(a
         WindowInsetsHelper.hideStatus(act, true)
         list.post { list.scrollToPosition(0); list.post { transform(); centerChanged(true) } }
     }
+
+    /** La app pasó a segundo plano o regresó. */
+    fun active(on: Boolean) { if (!on) stopPreview() else if (act.overlays.lastOrNull() === this) centerChanged(true) }
+    override fun back(): Boolean { if (act.tablet) return false; act.moveTaskToBack(true); return true }
 
     override fun onClose() { stopPreview(); WindowInsetsHelper.hideStatus(act, false) }
     override fun rotated() { val i = maxOf(current, 0); box.post { box.requestLayout(); list.post { scrollTo(i, false) } } }
@@ -328,7 +333,7 @@ class FlowScreen(act: MainActivity, private val videos: List<Video>) : Overlay(a
     // Vista previa muda del video del centro.
     private fun startPreview(v: Video) {
         stopPreview()
-        if (Settings.lite) return
+        if (Settings.lite || v.isRemote) return   // de la nube no se gastan datos en la vista previa
         val p = ExoPlayer.Builder(ctx).build()
         p.volume = 0f
         p.repeatMode = Player.REPEAT_MODE_ONE

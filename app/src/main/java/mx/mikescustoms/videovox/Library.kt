@@ -45,6 +45,8 @@ sealed class VideoSource {
     data class Device(val uri: Uri) : VideoSource()
     /** Archivo propio de VideoVox (recibido o traído de Archivos). */
     data class Local(val file: File) : VideoSource()
+    /** Video en una nube conectada; se ve directo o, si se descargó, desde el equipo. */
+    data class Cloud(val file: CloudFile) : VideoSource()
 }
 
 data class Video(
@@ -56,11 +58,17 @@ data class Video(
     val added: Long,
     val source: VideoSource
 ) {
-    val uri: Uri get() = when (source) { is VideoSource.Device -> source.uri; is VideoSource.Local -> Uri.fromFile(source.file) }
-    val isLocalMedia get() = true
+    val uri: Uri get() = when (source) { is VideoSource.Device -> source.uri; is VideoSource.Local -> Uri.fromFile(source.file)
+        is VideoSource.Cloud -> CloudStore.localFile(source.file)?.let { Uri.fromFile(it) } ?: Uri.EMPTY }
+    val cloudFile: CloudFile? get() = (source as? VideoSource.Cloud)?.file
+    /** true si está solo en la nube (no hay archivo en el equipo). */
+    val isRemote: Boolean get() = cloudFile?.let { CloudStore.localFile(it) == null } ?: false
+    /** Marca para las listas: avance de la descarga o «en la nube». */
+    val cloudMark: String get() = cloudFile?.let { f -> CloudStore.progress(f)?.let { " · bajando ${(it * 100).toInt()} %" } ?: if (isRemote) " · en la nube" else "" } ?: ""
     val originName: String get() = when (source) {
         is VideoSource.Device -> if (kind == VideoKind.GALLERY) "Galería del equipo" else "En este equipo"
         is VideoSource.Local -> if (source.file.parentFile?.name == "Recibidos") "Recibido desde otra app" else "En VideoVox"
+        is VideoSource.Cloud -> (CloudStore.account(source.file.account)?.kind?.title ?: "Nube") + if (isRemote) " · en la nube" else " · sin conexión"
     }
 }
 
@@ -137,7 +145,7 @@ object Chapters {
     /** Capítulos que trae el archivo (lista «chpl» de MP4/M4V, la que usan iTunes y HandBrake). Si no trae, partes automáticas. */
     fun load(ctx: Context, v: Video, duration: Double, done: (List<Chapter>, Boolean) -> Unit) {
         background {
-            val real = try { Mp4Chapters.read(ctx, v.uri) } catch (_: Throwable) { emptyList() }
+            val real = if (v.isRemote) emptyList() else try { Mp4Chapters.read(ctx, v.uri) } catch (_: Throwable) { emptyList() }
             onMain { if (real.size > 1) done(real, true) else done(automatic(duration), false) }
         }
     }
@@ -228,7 +236,7 @@ object VideoLibrary {
         if (loading) { again = true; return }
         loading = true
         background {
-            val list = try { (localVideos() + deviceVideos()).sortedByDescending { it.added } } catch (_: Throwable) { emptyList() }
+            val list = try { (localVideos() + deviceVideos() + cloudVideos()).sortedByDescending { it.added } } catch (_: Throwable) { emptyList() }
             onMain {
                 videos = list
                 loading = false
@@ -291,13 +299,21 @@ object VideoLibrary {
         return out
     }
 
+    private fun cloudVideos(): List<Video> = CloudStore.allFiles().map { f ->
+        val m = metaFor(f.videoId)
+        val parent = f.path.substringBeforeLast('/', "")
+        Video(f.videoId, m?.optString("title")?.takeIf { it.isNotEmpty() } ?: cleanName(f.name),
+            parent.ifEmpty { CloudStore.account(f.account)?.kind?.title ?: "Nube" }, VideoKind.guess(f.path),
+            m?.optDouble("dur", 0.0) ?: 0.0, f.modified, VideoSource.Cloud(f))
+    }
+
     fun cleanName(file: String): String = file.substringBeforeLast('.').replace('_', ' ').replace('.', ' ').trim()
 
     /** Lee la duración (y el título interno) de los archivos que aún no la tienen, sin bloquear la pantalla. */
     private var filling = false
     private fun fillDurations() {
         if (filling) return
-        val pending = videos.filter { it.duration <= 0 }
+        val pending = videos.filter { it.duration <= 0 && !it.isRemote }
         if (pending.isEmpty()) return
         filling = true
         background {
@@ -375,7 +391,7 @@ object Thumbnails {
             try {
                 val f = file(v.id)
                 if (f.exists()) img = BitmapFactory.decodeFile(f.path)
-                if (img == null) {
+                if (img == null && !v.isRemote) {   // de lo que está solo en la nube no se baja nada
                     val src = v.source
                     if (src is VideoSource.Device && Build.VERSION.SDK_INT >= 29) {
                         img = try { VideoLibrary.ctx.contentResolver.loadThumbnail(src.uri, Size(480, 480), null) } catch (_: Throwable) { null }
@@ -441,6 +457,7 @@ data class TechInfo(
         fun load(ctx: Context, v: Video, done: (TechInfo) -> Unit) {
             background {
                 var t = TechInfo()
+                if (v.isRemote) { onMain { done(t) }; return@background }
                 val ex = MediaExtractor()
                 try {
                     ex.setDataSource(ctx, v.uri, null)

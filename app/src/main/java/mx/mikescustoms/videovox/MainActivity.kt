@@ -3,20 +3,29 @@ package mx.mikescustoms.videovox
 import android.Manifest
 import android.app.Activity
 import android.app.Application
+import android.app.PendingIntent
+import android.app.PictureInPictureParams
+import android.app.RemoteAction
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.Configuration
 import android.graphics.Color
+import android.graphics.drawable.Icon
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.util.Rational
 import android.view.*
 import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
+import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -32,7 +41,7 @@ class VideoVoxApp : Application() {
     }
 
     private fun startAll() {
-        Settings.init(this); WatchProgress.init(this); VideoLibrary.init(this); Playback.init(this)
+        Settings.init(this); WatchProgress.init(this); CloudStore.init(this); VideoLibrary.init(this); Playback.init(this)
     }
 }
 
@@ -81,12 +90,14 @@ class NavStack(val act: MainActivity, rootScreen: Screen) {
         prev.root?.let { p -> p.visibility = View.VISIBLE; p.translationX = -host.width * 0.3f; p.animate().translationX(0f).setDuration(260).start() }
         prev.onShow()
         v.animate().translationX(host.width.toFloat()).setDuration(260).withEndAction { host.removeView(v) }.start()
+        act.syncSoon()
         return true
     }
 
     fun popToRoot() {
         while (screens.size > 1) { val s = screens.removeAt(screens.size - 1); host.removeView(s.root) }
         screens[0].root?.visibility = View.VISIBLE; screens[0].onShow()
+        act.syncSoon()
     }
 }
 
@@ -167,8 +178,11 @@ class MainActivity : Activity() {
 
         rootLayout.listen(Events.SETTINGS) { applyTheme() }
         applyTheme()
+        rootLayout.listen(Events.LIBRARY) { syncSoon() }
         requestLibrary()
-        handleShared(intent)
+        if (intent?.data?.let { CloudAuth.handleRedirect(it) } != true) handleShared(intent)
+        mainHandler.postDelayed({ CloudStore.autoSync() }, 4000)
+        registerPip()
         intent?.getStringExtra("demo")?.let { d -> mainHandler.postDelayed({ demo(d) }, 2500) }
     }
 
@@ -192,6 +206,7 @@ class MainActivity : Activity() {
         selected = i
         tabBar.setSelected(i)
         stacks[i].screens.lastOrNull()?.onShow()
+        syncSoon()
     }
 
     /** iPad/tablet: la barra lateral cambia lo que se ve a la derecha. */
@@ -224,7 +239,9 @@ class MainActivity : Activity() {
         if (!overlays.remove(o)) return
         val v = o.root ?: return
         o.onClose()
-        overlays.lastOrNull()?.onReturn()
+        // En vertical el carrusel de abajo se va a cerrar: no hace falta despertarlo.
+        overlays.lastOrNull()?.let { if (tablet || landscape || it !is FlowScreen) it.onReturn() }
+        syncSoon()
         v.animate().alpha(0f).setDuration(200).withEndAction { rootLayout.removeView(v); then?.invoke() }.start()
     }
 
@@ -251,16 +268,72 @@ class MainActivity : Activity() {
         moveTaskToBack(true)
     }
 
-    /** En teléfono, girar a horizontal abre el carrusel (como en el iPod); volver a vertical lo cierra. */
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
         layoutContent()
         overlays.forEach { (it as? Rotatable)?.rotated() }
-        if (tablet) return
+        syncOrientation()
+    }
+
+    // MARK: Carrusel según la posición del teléfono
+    // Horizontal = carrusel; vertical = pantallas normales. Se revisa al girar, al cerrar lo que estaba encima
+    // (por ejemplo el reproductor), al cambiar de pestaña y al volver a la app.
+
+    private val landscape get() = resources.configuration.orientation == Configuration.ORIENTATION_LANDSCAPE
+    private val inPip get() = Build.VERSION.SDK_INT >= 26 && isInPictureInPictureMode
+    private val syncRun = Runnable { syncOrientation() }
+    fun syncSoon() { mainHandler.removeCallbacks(syncRun); mainHandler.post(syncRun) }
+
+    private fun syncOrientation() {
+        if (tablet || !::library.isInitialized || stacks.isEmpty() || inPip || isDestroyed) return
         val top = overlays.lastOrNull()
-        if (newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+        if (landscape) {
             if (top == null && selected == 0 && stacks[0].screens.size == 1 && VideoLibrary.videos.isNotEmpty()) openFlow(library.flowVideos())
         } else if (top is FlowScreen) dismiss(top)
+    }
+
+    // MARK: Imagen en imagen (el video sigue en una ventanita al salir de la app)
+
+    private val pipAction = "mx.mikescustoms.videovox.PIP_TOGGLE"
+    private val pipReceiver = object : BroadcastReceiver() { override fun onReceive(c: Context?, i: Intent?) { Playback.togglePlay() } }
+    private var pipRegistered = false
+    private val canPip get() = Build.VERSION.SDK_INT >= 26 && packageManager.hasSystemFeature(PackageManager.FEATURE_PICTURE_IN_PICTURE)
+
+    private fun registerPip() {
+        if (!canPip) return
+        ContextCompat.registerReceiver(this, pipReceiver, IntentFilter(pipAction), ContextCompat.RECEIVER_NOT_EXPORTED)
+        pipRegistered = true
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        mainHandler.removeCallbacks(syncRun)
+        if (pipRegistered) unregisterReceiver(pipReceiver)
+    }
+
+    private fun pipParams(p: PlayerScreen): PictureInPictureParams {
+        val (w, h) = p.aspect
+        // Android solo acepta proporciones entre 1:2.39 y 2.39:1.
+        val k = (w.toFloat() / maxOf(h, 1)).coerceIn(0.42f, 2.38f)
+        val playing = Playback.player.playWhenReady
+        val pi = PendingIntent.getBroadcast(this, 1, Intent(pipAction).setPackage(packageName), PendingIntent.FLAG_IMMUTABLE)
+        val label = if (playing) "Pausa" else "Reproducir"
+        val icon = Icon.createWithResource(this, if (playing) android.R.drawable.ic_media_pause else android.R.drawable.ic_media_play)
+        return PictureInPictureParams.Builder().setAspectRatio(Rational((k * 1000).toInt(), 1000)).setActions(listOf(RemoteAction(icon, label, label, pi))).build()
+    }
+
+    fun refreshPip() { if (inPip) (overlays.lastOrNull() as? PlayerScreen)?.let { try { setPictureInPictureParams(pipParams(it)) } catch (_: Exception) {} } }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        val p = overlays.lastOrNull() as? PlayerScreen ?: return
+        if (canPip && Playback.player.playWhenReady) try { enterPictureInPictureMode(pipParams(p)) } catch (_: Exception) {}
+    }
+
+    override fun onPictureInPictureModeChanged(isInPictureInPictureMode: Boolean, newConfig: Configuration) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        (overlays.lastOrNull() as? PlayerScreen)?.pip(isInPictureInPictureMode)
+        if (!isInPictureInPictureMode) syncSoon()
     }
 
     // MARK: Permiso para ver los videos del equipo
@@ -291,19 +364,25 @@ class MainActivity : Activity() {
     override fun onResume() {
         super.onResume()
         // Lo que se grabó o borró mientras VideoVox estaba en segundo plano.
-        if (::tabBar.isInitialized) VideoLibrary.reload()
+        if (::tabBar.isInitialized) { VideoLibrary.reload(); syncSoon() }
     }
+
+    override fun onStart() { super.onStart(); overlays.forEach { (it as? FlowScreen)?.active(true) } }
 
     override fun onStop() {
         super.onStop()
+        if (!::tabBar.isInitialized) return
         Playback.saveProgress()
+        // Fuera de la pantalla (y sin ventanita) el video se pausa; antes seguía el audio sin forma de pararlo.
+        Playback.player.pause()
+        overlays.forEach { (it as? FlowScreen)?.active(false) }
     }
 
     // MARK: Videos que llegan de otras apps («Compartir» o «Abrir con»)
 
     override fun onNewIntent(intent: Intent?) {
         super.onNewIntent(intent)
-        handleShared(intent)
+        if (intent?.data?.let { CloudAuth.handleRedirect(it) } != true) handleShared(intent)
         intent?.getStringExtra("demo")?.let { demo(it) }
     }
 

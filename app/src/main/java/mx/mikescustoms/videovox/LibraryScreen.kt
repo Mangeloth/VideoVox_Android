@@ -91,7 +91,7 @@ class VideoRowView(ctx: Context) : LinearLayout(ctx) {
         val t = Theme.current
         title.text = v.title; title.setTextColor(t.fg)
         subtitle.text = v.subtitle; subtitle.setTextColor(t.fg2)
-        duration.text = if (v.duration > 0) formatTime(v.duration) else "–"; duration.setTextColor(t.fg3)
+        duration.text = (if (v.duration > 0) formatTime(v.duration) else "–") + v.cloudMark; duration.setTextColor(t.fg3)
         thumb.show(v); thumb.progress = v.progressFraction
         dot.set(v.progressState)
     }
@@ -123,6 +123,7 @@ class VideoCardView(ctx: Context) : LinearLayout(ctx) {
         if (continueMode) { subtitle.text = v.remainingText; dot.visibility = View.GONE }
         else {
             subtitle.text = v.subtitle + if (v.duration > 0) " · " + formatTime(v.duration) else ""
+            subtitle.append(v.cloudMark)
             dot.set(v.progressState)
         }
         thumb.show(v); thumb.progress = v.progressFraction
@@ -178,6 +179,7 @@ class LibraryScreen(act: MainActivity) : Screen(act) {
         }
         list.listen(Events.LIBRARY) { reload() }
         list.listen(Events.PROGRESS) { reload() }
+        list.listen(Events.CLOUD) { if (items.any { it.cloudFile != null }) reload() }
         list.listen(Events.SETTINGS) { reload() }
         act.onInsets { list.setPadding(padLeft, padTop + 12.dp, padRight, padBottom + 16.dp) }
         reload()
@@ -271,6 +273,8 @@ class LibraryScreen(act: MainActivity) : Screen(act) {
             add(top)
             add(pillScroll, MATCH, 34.dp, top = 12.dp)
             setPadding(0, 0, 0, 14.dp)
+            // En teléfono el carrusel depende solo de la posición del equipo.
+            if (!act.tablet) flow.visibility = GONE
             flow.onTap { act.openFlow(flowVideos()) }
             addB.onTap { addMenu() }
         }
@@ -338,10 +342,22 @@ object VideoActions {
         else opts.add("Marcar como visto" to { WatchProgress.markSeen(v.id, true) })
         if (act.currentStack().screens.lastOrNull() !is DetailScreen) opts.add("Ver ficha" to { act.currentStack().push(DetailScreen(act, v)) })
         opts.add("Compartir…" to { share(act, v) })
+        v.cloudFile?.let { f ->
+            when {
+                CloudStore.progress(f) != null -> opts.add("Cancelar descarga" to { CloudStore.cancelDownload(f) })
+                v.isRemote -> opts.add("Dejar sin conexión" to { keepOffline(act, f) })
+                else -> opts.add("Quitar de sin conexión" to { CloudStore.removeOffline(f) })
+            }
+        }
         if (v.source is VideoSource.Local) opts.add("Borrar del equipo" to {
             act.confirm("¿Borrar «${v.title}»?", "Se elimina el archivo de este equipo.", "Borrar") { VideoLibrary.deleteLocal(v); onDeleted?.invoke() }
         })
         act.actionSheet(v.title, opts)
+    }
+
+    fun keepOffline(act: MainActivity, f: CloudFile) {
+        act.toast("Descargando. Deja VideoVox abierto hasta que termine.")
+        CloudStore.download(f) { ok -> act.toast(if (ok) "Listo: ya lo puedes ver sin internet." else "La descarga no terminó.") }
     }
 
     /** Hoja de compartir de Android (Quick Share, WhatsApp, Drive…), con el archivo tal cual. */
@@ -349,6 +365,10 @@ object VideoActions {
         val uri = when (val s = v.source) {
             is VideoSource.Device -> s.uri
             is VideoSource.Local -> androidx.core.content.FileProvider.getUriForFile(act, "${act.packageName}.archivos", s.file)
+            is VideoSource.Cloud -> {
+                val f = CloudStore.localFile(s.file) ?: run { act.toast("Primero márcalo «Dejar sin conexión» para poder mandarlo."); return }
+                androidx.core.content.FileProvider.getUriForFile(act, "${act.packageName}.archivos", f)
+            }
         }
         val i = Intent(Intent.ACTION_SEND).apply {
             type = act.contentResolver.getType(uri) ?: "video/*"

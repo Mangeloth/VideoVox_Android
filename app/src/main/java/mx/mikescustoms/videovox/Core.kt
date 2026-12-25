@@ -61,6 +61,13 @@ fun withAlpha(c: Int, alpha: Float): Int = Color.argb((alpha * 255).toInt().coer
 fun white(alpha: Float) = Color.argb((alpha * 255).toInt(), 255, 255, 255)
 fun black(alpha: Float) = Color.argb((alpha * 255).toInt(), 0, 0, 0)
 
+/** Mismo selector de fondo que MusicVox. */
+enum class BackgroundMode(val key: String, val title: String, val detail: String) {
+    NONE("none", "Nada", "Solo el color del tema. Gasta menos batería."),
+    ANIMATION("animation", "Animación", "Luces en movimiento con la paleta y animación elegidas."),
+    COVER("cover", "Portada", "La imagen del último video que viste, desenfocada y en movimiento lento.")
+}
+
 /** Ajustes guardados en el teléfono (mismos nombres y valores iniciales que en iPhone). */
 object Settings {
     private lateinit var d: SharedPreferences
@@ -78,16 +85,14 @@ object Settings {
     private fun set(k: String, v: Boolean) { d.edit().putBoolean(k, v).apply(); Events.post(Events.SETTINGS) }
 
     var dark: Boolean get() = bool("dark", true); set(v) = set("dark", v)
-    var backgroundOn: Boolean get() = bool("bgOn", true); set(v) = set("bgOn", v)
-    var reactive: Boolean get() = bool("react", false); set(v) = set("react", v)
+    var backgroundMode: BackgroundMode
+        get() = BackgroundMode.values().firstOrNull { it.key == d.getString("bgMode", null) }
+            ?: if (bool("bgOn", true)) BackgroundMode.ANIMATION else BackgroundMode.NONE
+        set(v) { d.edit().putString("bgMode", v.key).apply(); Events.post(Events.SETTINGS) }
     var ambient: Boolean get() = bool("ambient", true); set(v) = set("ambient", v)
-    var wheelClick: Boolean get() = bool("wheelClick", true); set(v) = set("wheelClick", v)
     /** Tocar un video lo reproduce al instante (la ficha queda en el menú «…»). */
     var tapPlays: Boolean get() = bool("tapPlays", true); set(v) = set("tapPlays", v)
     var lite: Boolean get() = bool("lite", isLowEndDevice); set(v) = set("lite", v)
-    var level: Double
-        get() = d.getFloat("level", 0.7f).toDouble()
-        set(v) { d.edit().putFloat("level", v.toFloat()).apply(); Events.post(Events.SETTINGS) }
     var palette: STGPalette
         get() = STGPalette.values().firstOrNull { it.key == d.getString("palette", "FIRE") } ?: STGPalette.FIRE
         set(v) { d.edit().putString("palette", v.key).apply(); Events.post(Events.SETTINGS) }

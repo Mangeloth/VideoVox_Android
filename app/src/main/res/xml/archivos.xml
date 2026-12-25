@@ -2,4 +2,5 @@
 <!-- Para compartir con otras apps los videos guardados en «Mis videos» -->
 <paths>
     <files-path name="videos" path="Videos/" />
+    <files-path name="nube" path="CloudOffline/" />
 </paths>

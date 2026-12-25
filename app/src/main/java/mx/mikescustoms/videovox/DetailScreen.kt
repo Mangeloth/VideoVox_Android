@@ -61,6 +61,7 @@ class DetailScreen(act: MainActivity, private var video: Video) : Screen(act) {
         box.addOnLayoutChangeListener { _, l, t, r, b, ol, ot, or, ob -> if (r - l != or - ol || b - t != ob - ot) box.post { sizeHero(r - l, b - t) } }
         box.listen(Events.PROGRESS) { rebuild() }
         box.listen(Events.SETTINGS) { rebuild() }
+        box.listen(Events.CLOUD) { if (video.cloudFile != null) rebuild() }
         load()
         rebuild()
         return box
@@ -93,6 +94,7 @@ class DetailScreen(act: MainActivity, private var video: Video) : Screen(act) {
 
     /** Miniaturas de cada capítulo. */
     private fun loadChapterThumbs() {
+        if (video.isRemote) return
         val list = chapters; val uri = video.uri
         background {
             list.forEachIndexed { i, c ->
@@ -121,6 +123,14 @@ class DetailScreen(act: MainActivity, private var video: Video) : Screen(act) {
             column.add(ctx.bigButton("Reanudar desde ${formatTime(pos)}", true, Icons.play()) { act.play(video, null) }, top = 14.dp)
             column.add(ctx.bigButton("Desde el inicio", false) { act.play(video, 0.0) }, top = 14.dp)
         } else column.add(ctx.bigButton("Reproducir", true, Icons.play()) { act.play(video, 0.0) }, top = 14.dp)
+        v.cloudFile?.let { f ->
+            val p = CloudStore.progress(f)
+            when {
+                p != null -> column.add(ctx.bigButton("Descargando… ${(p * 100).toInt()} % · tocar para cancelar", false) { CloudStore.cancelDownload(f) }, top = 14.dp)
+                v.isRemote -> column.add(ctx.bigButton("Dejar sin conexión", false, Icons.download()) { VideoActions.keepOffline(act, f) }, top = 14.dp)
+                else -> column.add(ctx.bigButton("Guardado sin conexión · quitar", false, Icons.download()) { CloudStore.removeOffline(f) }, top = 14.dp)
+            }
+        }
         column.add(ctx.bigButton("Más opciones", false) { VideoActions.menu(act, video) { pop() } }, top = 14.dp)
 
         if (chapters.isNotEmpty()) {
@@ -158,7 +168,7 @@ class DetailScreen(act: MainActivity, private var video: Video) : Screen(act) {
             h.add(text(value, 14f, t.fg, semibold = true).apply { gravity = Gravity.END }, 0, WRAP, 1f)
             info.add(h)
         }
-        tech?.let { x ->
+        if (!v.isRemote) tech?.let { x ->
             row("Audio", if (x.audio.isEmpty()) "Una pista" else x.audio.joinToString(", "))
             row("Subtítulos", if (x.subtitles.isEmpty()) "No trae" else x.subtitles.joinToString(", "))
             row("Formato", x.codec + if (x.size.isEmpty()) "" else " · " + x.size)

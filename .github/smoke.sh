@@ -1,7 +1,7 @@
 #!/bin/bash
 # Instala, abre la app y revisa si sigue viva; guarda el logcat. Prueba teléfono y "tablet" (ancho mínimo 600 dp).
 API=$1
-adb install -r -g app/build/outputs/apk/debug/app-debug.apk || adb install -r app/build/outputs/apk/debug/app-debug.apk
+adb install -r -g app/build/outputs/apk/release/app-release.apk || adb install -r app/build/outputs/apk/release/app-release.apk
 FAIL=0
 for MODE in telefono tablet; do
   if [ $MODE = tablet ]; then adb shell wm size 1600x2560; adb shell wm density 320; else adb shell wm size reset; adb shell wm density reset; fi

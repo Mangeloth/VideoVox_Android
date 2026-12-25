@@ -88,19 +88,17 @@ class SettingsScreen(act: MainActivity) : ColumnScreen(act) {
         val light = PillButton(ctx, "Claro", 38).apply { isOn = !s.dark; onTap { Settings.dark = false } }
         pillGrid(listOf(dark, light), 2)
         card(ctx.vstack().apply {
-            add(toggleRow("Fondo animado", "Las luces STG detrás de las pantallas.", s.backgroundOn) { Settings.backgroundOn = it })
             add(toggleRow("Modo ligero", "Menos efectos para que los teléfonos sencillos vayan fluidos.", s.lite) { Settings.lite = it })
         })
-        column.add(ctx.semibold(13f).apply { text = "Colores"; setTextColor(t.fg2) }, top = 14.dp)
-        pillGrid(STGPalette.values().map { p -> PillButton(ctx, p.key.lowercase().replaceFirstChar { it.uppercase() }, 34).apply { isOn = s.palette == p; onTap { Settings.palette = p } } }, 4)
-        column.add(ctx.semibold(13f).apply { text = "Animación"; setTextColor(t.fg2) }, top = 14.dp)
-        pillGrid(STGAnimation.values().map { a -> PillButton(ctx, a.title, 34).apply { isOn = s.animation == a; onTap { Settings.animation = a } } }, 4)
+        column.add(ctx.semibold(13f).apply { text = "Fondo"; setTextColor(t.fg2) }, top = 14.dp)
+        pillGrid(BackgroundMode.values().map { m -> PillButton(ctx, m.title, 34).apply { isOn = s.backgroundMode == m; onTap { Settings.backgroundMode = m } } }, 3)
+        note(s.backgroundMode.detail, 8.dp)
+        if (s.backgroundMode == BackgroundMode.ANIMATION) animationOptions()
 
         section("Reproducción")
         card(ctx.vstack().apply {
             add(toggleRow("Modo ambiente", "Cuando el video no llena la pantalla, las franjas de los lados brillan con sus colores.", s.ambient) { Settings.ambient = it })
             add(toggleRow("Tocar un video lo reproduce", "Entra directo a la reproducción. La ficha (capítulos y datos) queda en el menú «…» del video.", Settings.tapPlays) { Settings.tapPlays = it })
-            add(toggleRow("Clic de la rueda", "El sonidito de iPod al girar la rueda del control de la tele.", s.wheelClick) { Settings.wheelClick = it })
         })
         note("Avance fino como en el iPod: arrastra la barra de tiempo y aleja el dedo hacia abajo para ir más despacio. Toca dos veces a un lado del video para saltar 15 segundos.")
 
@@ -110,7 +108,7 @@ class SettingsScreen(act: MainActivity) : ColumnScreen(act) {
             add(menuRow("Videos del equipo", if (perm) "Permitido. Los de la cámara, WhatsApp, descargas y la carpeta Movies aparecen en «Galería»." else "Toca para permitir que VideoVox muestre los videos de tu equipo.") { act.askVideoPermission() })
             add(menuRow("Agregar desde Archivos", "Drive, memorias USB o cualquier app de archivos.") { act.importFromFiles() })
             add(menuRow("Nube", "Dropbox, Google Drive, OneDrive y WebDAV.") { if (act.tablet) act.showRoot(CloudScreen(act)) else act.select(1) })
-            add(menuRow("Actualizar biblioteca", "Vuelve a buscar videos nuevos.") { VideoLibrary.reload(); act.toast("Buscando videos…") })
+            add(menuRow("Actualizar biblioteca", "Vuelve a buscar videos nuevos.") { VideoLibrary.reload(); CloudStore.autoSync(); act.toast("Buscando videos…") })
         })
         note("Desde otra app: abre un video, toca «Compartir» y elige VideoVox; queda en «Mis videos».\n\nSi tus videos están en carpetas llamadas Películas, Series, Conciertos o Podcasts, se acomodan solos.")
 
@@ -120,13 +118,13 @@ class SettingsScreen(act: MainActivity) : ColumnScreen(act) {
         val build = info?.let { if (android.os.Build.VERSION.SDK_INT >= 28) it.longVersionCode.toString() else it.versionCode.toString() } ?: ""
         note("VideoVox ${info?.versionName ?: ""} ($build) · Mike's Customs · STG\n\nFormatos: MP4, M4V, MOV, MKV y WebM con video H.264, HEVC, VP9 o AV1 (según lo que soporte tu equipo). En equipos sin chip para HEVC esos videos pueden ir lentos: conviene H.264.")
     }
-}
 
-/** Nube: llega en la siguiente tanda (Dropbox, Google Drive, OneDrive y WebDAV). */
-class CloudScreen(act: MainActivity) : ColumnScreen(act) {
-    override fun rebuild() {
-        column.removeAllViews()
-        title("Nube")
-        note("Muy pronto: conecta Dropbox, Google Drive, OneDrive o WebDAV para ver tus videos directo, sin descargarlos, y dejarlos sin conexión.", 14.dp)
+    /** Paleta y animación: solo cuando el fondo es «Animación». */
+    private fun animationOptions() {
+        val t = Theme.current; val s = Settings
+        column.add(ctx.semibold(13f).apply { text = "Colores"; setTextColor(t.fg2) }, top = 14.dp)
+        pillGrid(STGPalette.values().map { p -> PillButton(ctx, p.key.lowercase().replaceFirstChar { it.uppercase() }, 34).apply { isOn = s.palette == p; onTap { Settings.palette = p } } }, 4)
+        column.add(ctx.semibold(13f).apply { text = "Animación"; setTextColor(t.fg2) }, top = 14.dp)
+        pillGrid(STGAnimation.values().map { a -> PillButton(ctx, a.title, 34).apply { isOn = s.animation == a; onTap { Settings.animation = a } } }, 4)
     }
 }
