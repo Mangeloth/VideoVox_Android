@@ -338,8 +338,9 @@ class PlayerScreen(act: MainActivity, private val startVideo: Video, private val
         val vx2 = mid + 28.dp + 8.dp + 48.dp + 12.dp
         val volW = hw - 12.dp - 40.dp - 8.dp - vx2
         place(volume, vx2, cy - 16.dp, volW, 32.dp)
-        volume.visibility = if (volW < 50.dp) View.INVISIBLE else View.VISIBLE
-        if (volW < 50.dp) {
+        val narrow = mid - 84.dp < 104.dp || volW < 50.dp
+        volume.visibility = if (narrow) View.INVISIBLE else View.VISIBLE
+        if (narrow) {
             // Teléfono en vertical: sin volumen (están los botones del equipo), los tres controles se reparten el hueco.
             val lo = 104.dp; val slot = (hw - 12.dp - 40.dp - lo) / 3; val bw = minOf(48.dp, slot); val pw = minOf(56.dp, slot)
             place(backB, lo + (slot - bw) / 2, cy - 24.dp, bw, 48.dp)
