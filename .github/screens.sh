@@ -2,9 +2,15 @@
 # Pantallas a capturar en cada tamaño. El carrusel se toma en horizontal.
 PKG=mx.mikescustoms.videovox
 adb install -r -g app/build/outputs/apk/debug/app-debug.apk
-for D in Movies DCIM; do adb push "demo/$D/." "/sdcard/$D/" >/dev/null; done
-adb shell content call --method scan_volume --uri content://media --arg external_primary >/dev/null 2>&1
-sleep 6
+# El emulador a veces tarda en montar la memoria: se repite hasta que el sistema ya ve los videos.
+for I in 1 2 3 4 5 6; do
+  for D in Movies DCIM; do adb shell mkdir -p "/sdcard/$D"; adb push "demo/$D/." "/sdcard/$D/" >/dev/null; done
+  adb shell content call --method scan_volume --uri content://media --arg external_primary >/dev/null 2>&1
+  sleep 8
+  N=$(adb shell content query --uri content://media/external/video/media --projection _id | grep -c "Row:")
+  echo "Videos de muestra: $N"; [ "$N" -ge 3 ] && break
+done
+[ "$N" -ge 3 ] || { echo "::error::El emulador no cargó los videos de muestra"; exit 1; }
 SCREENS="seed tab0 ficha player capitulos tab1 ajustes"
 shot() { adb exec-out screencap -p > "shots/$1.png"; }
 run() { # nombre tamaño densidad escala_letra
